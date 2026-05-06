@@ -2,7 +2,8 @@
     config(
         materialized = 'hybrid_table',
         primary_key  = 'ticket_id',
-        tags         = ['macro_demo', 'demo_17', 'custom_materialization']
+        tags         = ['macro_demo', 'demo_17', 'custom_materialization'],
+        enabled      = false
     )
 }}
 

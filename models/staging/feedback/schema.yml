@@ -12,6 +12,10 @@ models:
       - name: customer_id
         tests:
           - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_customer_data__customers')
+                field: customer_id
       - name: rating
         description: Customer rating from 1 (worst) to 5 (best)
         tests:

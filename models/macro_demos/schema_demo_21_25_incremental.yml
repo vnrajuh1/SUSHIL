@@ -78,11 +78,11 @@ models:
         description: Payment method used at checkout.
 
       - name: purchase_channel
-        description: Channel through which the sale was made (online / physical).
+        description: Channel through which the sale was made.
         tests:
           - accepted_values:
               arguments:
-                values: ['online', 'physical', 'in_person']
+                values: ['online', 'in_park', 'kiosk', 'phone']
 
       - name: updated_at
         description: Timestamp of the last modification — serves as the merge watermark.
@@ -177,7 +177,7 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: ['general', 'vip', 'group', 'child']
+                values: ['day_pass', 'weekend_pass', 'annual_pass', 'group_pass']
 
       - name: unique_visitors
         description: Count of distinct customer_ids who visited on this date.

@@ -1,6 +1,6 @@
 customer_id,first_name,last_name,email,phone,date_of_birth,membership_type,signup_channel,created_at,is_active
 C001,Alice,Harper,alice.harper@email.com,555-0001,1993-09-07,standard,online,2019-04-02 08:47:00,true
-C002,Bob,Chen,bob.chen@email.com,555-0002,1977-05-04,silver,in_park,2020-09-30 11:08:00,true
+C002,Bob,Chen,bob.chen@email.com,555-0002,1977-05-04,vip,in_park,2020-09-30 11:08:00,true
 C003,Carol,Diaz,carol.diaz@email.com,555-0003,1998-01-14,gold,phone,2019-02-24 18:47:00,true
 C004,David,Kim,david.kim@email.com,555-0004,1989-06-19,platinum,referral,2018-12-23 17:27:00,true
 C005,Eva,Patel,eva.patel@email.com,555-0005,1966-06-05,standard,online,2018-05-03 09:13:00,true

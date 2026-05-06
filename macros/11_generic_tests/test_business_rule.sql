@@ -22,7 +22,7 @@
     SELECT {{ column_name }}
     FROM {{ model }}
     WHERE {{ column_name }} NOT IN (
-        {{ valid_types | map('tojson') | join(', ') }}
+        '{{ valid_types | join("', '") }}'
     )
 
 {% endtest %}

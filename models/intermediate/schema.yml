@@ -1,0 +1,264 @@
+version: 2
+
+# ---------------------------------------------------------------------------
+# Intermediate model docs + unit tests
+# ---------------------------------------------------------------------------
+# All three models are materialized as ephemeral, so they have no physical
+# DB objects and cannot be queried directly.  Unit tests let us validate
+# their SQL logic in isolation using pre-defined fixture data.
+#
+# Run all intermediate unit tests:
+#   dbt test --select int_daily_revenue int_ride_metrics int_customer_visits
+# ---------------------------------------------------------------------------
+
+models:
+
+  - name: int_daily_revenue
+    description: >
+      Combines ticket revenue and in-park sales revenue by visit date using a
+      FULL OUTER JOIN so dates that appear in only one source are still included.
+      All NULL sides of the join are coalesced to 0.
+    columns:
+      - name: visit_date
+        description: Calendar date of the park visit.
+        tests:
+          - not_null
+          - unique
+      - name: ticket_revenue
+        description: Sum of final_price from stg_sales__tickets for this date.
+      - name: in_park_revenue
+        description: Sum of total_amount from stg_sales_transactions for this date.
+      - name: food_revenue
+        description: In-park revenue where category = 'food'.
+      - name: merch_revenue
+        description: In-park revenue where category = 'merchandise'.
+      - name: total_revenue
+        description: ticket_revenue + in_park_revenue.
+      - name: unique_visitors
+        description: Count of distinct customers who bought a ticket on this date.
+      - name: tickets_sold
+        description: Total number of ticket records for this date.
+
+  - name: int_ride_metrics
+    description: >
+      Enriches the ride catalog with aggregated feedback metrics.
+      Rides with no reviews receive 0 for all count/pct columns (coalesced from
+      the LEFT JOIN NULL).  positive_review_pct is guarded against division by
+      zero via a CASE WHEN total_reviews > 0 check.
+    columns:
+      - name: ride_id
+        description: Primary key from stg_park_assets__rides.
+        tests:
+          - not_null
+          - unique
+      - name: total_reviews
+        description: Count of feedback rows linked to this ride.
+      - name: avg_rating
+        description: Average numeric rating (1–5); 0 when no reviews exist.
+      - name: positive_reviews
+        description: Count of feedback rows with sentiment = 'positive'.
+      - name: negative_reviews
+        description: Count of feedback rows with sentiment = 'negative'.
+      - name: positive_review_pct
+        description: >
+          Percentage of positive reviews out of total; 0 when total_reviews = 0
+          (no division-by-zero risk).
+
+  - name: int_customer_visits
+    description: >
+      Joins ticket purchases with in-park spend and feedback per customer per
+      visit date.  in_park_spend coalesces to 0 when no sales transaction
+      matches.  avg_rating is NULL when no feedback row matches.
+
+# ---------------------------------------------------------------------------
+# Unit Tests
+# ---------------------------------------------------------------------------
+
+unit_tests:
+
+  # ── int_daily_revenue ─────────────────────────────────────────────────────
+
+  - name: test_daily_revenue_ticket_only_date
+    model: int_daily_revenue
+    description: >
+      When no in-park sales exist for a date, the FULL OUTER JOIN should still
+      produce a row with all sales columns coalesced to 0.
+      Confirms the LEFT side of the join works correctly.
+    given:
+      - input: ref('stg_sales__tickets')
+        rows:
+          - {ticket_id: 'TK1', customer_id: 'C1', visit_date: '2024-06-01', final_price: 80.00}
+          - {ticket_id: 'TK2', customer_id: 'C2', visit_date: '2024-06-01', final_price: 40.00}
+      - input: ref('stg_sales_transactions__sales_transactions')
+        rows: []
+    expect:
+      rows:
+        - {visit_date: '2024-06-01', ticket_revenue: 120.00, in_park_revenue: 0,
+           food_revenue: 0, merch_revenue: 0, total_revenue: 120.00,
+           unique_visitors: 2, tickets_sold: 2}
+
+  - name: test_daily_revenue_sales_only_date
+    model: int_daily_revenue
+    description: >
+      When no ticket purchases exist for a date, the FULL OUTER JOIN should still
+      produce a row with all ticket columns coalesced to 0.
+      Confirms the RIGHT side of the join works correctly.
+    given:
+      - input: ref('stg_sales__tickets')
+        rows: []
+      - input: ref('stg_sales_transactions__sales_transactions')
+        rows:
+          - {transaction_id: 'TX1', customer_id: 'C1', visit_date: '2024-06-02',
+             category: 'food', total_amount: 25.00}
+    expect:
+      rows:
+        - {visit_date: '2024-06-02', ticket_revenue: 0, in_park_revenue: 25.00,
+           food_revenue: 25.00, merch_revenue: 0, total_revenue: 25.00,
+           unique_visitors: 0, tickets_sold: 0}
+
+  - name: test_daily_revenue_category_splitting
+    model: int_daily_revenue
+    description: >
+      When a date has both ticket sales and mixed in-park categories, verifies
+      that food and merchandise CASE columns are split correctly while other
+      categories (game) contribute to in_park_revenue but not food/merch buckets.
+    given:
+      - input: ref('stg_sales__tickets')
+        rows:
+          - {ticket_id: 'TK1', customer_id: 'C1', visit_date: '2024-06-03', final_price: 60.00}
+      - input: ref('stg_sales_transactions__sales_transactions')
+        rows:
+          - {transaction_id: 'TX1', customer_id: 'C1', visit_date: '2024-06-03',
+             category: 'food',        total_amount: 30.00}
+          - {transaction_id: 'TX2', customer_id: 'C1', visit_date: '2024-06-03',
+             category: 'merchandise', total_amount: 20.00}
+          - {transaction_id: 'TX3', customer_id: 'C1', visit_date: '2024-06-03',
+             category: 'game',        total_amount: 10.00}
+    expect:
+      rows:
+        - {visit_date: '2024-06-03', ticket_revenue: 60.00, in_park_revenue: 60.00,
+           food_revenue: 30.00, merch_revenue: 20.00, total_revenue: 120.00,
+           unique_visitors: 1, tickets_sold: 1}
+
+  # ── int_ride_metrics ──────────────────────────────────────────────────────
+
+  - name: test_ride_metrics_no_reviews
+    model: int_ride_metrics
+    description: >
+      A ride that has no feedback rows should receive 0 for total_reviews,
+      positive_reviews, negative_reviews, and positive_review_pct.
+      avg_rating coalesces to 0.  Confirms the division-by-zero guard
+      (CASE WHEN total_reviews > 0) returns 0 rather than NULL or an error.
+    given:
+      - input: ref('stg_park_assets__rides')
+        rows:
+          - {ride_id: 1, ride_name: 'The Screamer', ride_type: 'roller_coaster',
+             thrill_level: 'extreme', zone: 'Zone A', is_haunted: false,
+             capacity_per_hour: 500, avg_wait_minutes: 45}
+      - input: ref('stg_feedback__visitor_feedback')
+        rows: []
+    expect:
+      rows:
+        - {ride_id: 1, total_reviews: 0, avg_rating: 0,
+           positive_reviews: 0, negative_reviews: 0, positive_review_pct: 0}
+
+  - name: test_ride_metrics_positive_review_pct
+    model: int_ride_metrics
+    description: >
+      Verifies positive_review_pct = ROUND(positive / total * 100, 2).
+      Input: 3 positive + 1 negative = 4 total → 75.00 %.
+      Also confirms conditional SUM correctly counts by sentiment label.
+    given:
+      - input: ref('stg_park_assets__rides')
+        rows:
+          - {ride_id: 2, ride_name: 'Ghost Coaster', ride_type: 'dark_ride',
+             thrill_level: 'high', zone: 'Zone B', is_haunted: true,
+             capacity_per_hour: 300, avg_wait_minutes: 20}
+      - input: ref('stg_feedback__visitor_feedback')
+        rows:
+          - {feedback_id: 'F1', ride_id: 2, rating: 5, sentiment: 'positive',
+             customer_id: 'C1', visit_date: '2024-01-01'}
+          - {feedback_id: 'F2', ride_id: 2, rating: 5, sentiment: 'positive',
+             customer_id: 'C2', visit_date: '2024-01-01'}
+          - {feedback_id: 'F3', ride_id: 2, rating: 5, sentiment: 'positive',
+             customer_id: 'C3', visit_date: '2024-01-01'}
+          - {feedback_id: 'F4', ride_id: 2, rating: 1, sentiment: 'negative',
+             customer_id: 'C4', visit_date: '2024-01-01'}
+    expect:
+      rows:
+        - {ride_id: 2, total_reviews: 4, avg_rating: 4.0,
+           positive_reviews: 3, negative_reviews: 1, positive_review_pct: 75.00}
+
+  - name: test_ride_metrics_excludes_null_ride_id_feedback
+    model: int_ride_metrics
+    description: >
+      The feedback_agg CTE filters WHERE ride_id IS NOT NULL.
+      Feedback rows with no ride_id (e.g. general park comments) must not be
+      counted against any ride's review totals.
+      Input: 1 feedback with ride_id=3 (included) + 2 with ride_id=null (excluded).
+      Expected: total_reviews=1, not 3.
+    given:
+      - input: ref('stg_park_assets__rides')
+        rows:
+          - {ride_id: 3, ride_name: 'Free Fall', ride_type: 'drop_tower',
+             thrill_level: 'extreme', zone: 'Zone C', is_haunted: false,
+             capacity_per_hour: 200, avg_wait_minutes: 15}
+      - input: ref('stg_feedback__visitor_feedback')
+        rows:
+          - {feedback_id: 'F1', ride_id: 3,    rating: 5, sentiment: 'positive',
+             customer_id: 'C1', visit_date: '2024-01-01'}
+          - {feedback_id: 'F2', ride_id: null,  rating: 1, sentiment: 'negative',
+             customer_id: 'C2', visit_date: '2024-01-01'}
+          - {feedback_id: 'F3', ride_id: null,  rating: 2, sentiment: 'negative',
+             customer_id: 'C3', visit_date: '2024-01-01'}
+    expect:
+      rows:
+        - {ride_id: 3, total_reviews: 1, positive_reviews: 1,
+           negative_reviews: 0, positive_review_pct: 100.00}
+
+  # ── int_customer_visits ───────────────────────────────────────────────────
+
+  - name: test_customer_visit_no_inpark_spend
+    model: int_customer_visits
+    description: >
+      When no sales transaction matches a customer+visit_date, in_park_spend
+      should coalesce to 0 and total_visit_spend should equal ticket_price alone.
+      avg_rating should be NULL (no feedback row exists).
+    given:
+      - input: ref('stg_sales__tickets')
+        rows:
+          - {ticket_id: 'TK1', customer_id: 'C1', visit_date: '2024-07-01',
+             ticket_type: 'day_pass', final_price: 55.00}
+      - input: ref('stg_sales_transactions__sales_transactions')
+        rows: []
+      - input: ref('stg_feedback__visitor_feedback')
+        rows: []
+    expect:
+      rows:
+        - {ticket_id: 'TK1', customer_id: 'C1', in_park_spend: 0,
+           total_visit_spend: 55.00, avg_rating: null}
+
+  - name: test_customer_visit_with_spend_and_feedback
+    model: int_customer_visits
+    description: >
+      When sales transactions and feedback match the customer+visit_date,
+      in_park_spend = SUM(total_amount) and total_visit_spend = ticket + in_park.
+      avg_rating reflects the average of all matching feedback ratings.
+    given:
+      - input: ref('stg_sales__tickets')
+        rows:
+          - {ticket_id: 'TK2', customer_id: 'C2', visit_date: '2024-07-02',
+             ticket_type: 'weekend_pass', final_price: 80.00}
+      - input: ref('stg_sales_transactions__sales_transactions')
+        rows:
+          - {transaction_id: 'TX1', customer_id: 'C2', visit_date: '2024-07-02',
+             total_amount: 35.00}
+          - {transaction_id: 'TX2', customer_id: 'C2', visit_date: '2024-07-02',
+             total_amount: 25.00}
+      - input: ref('stg_feedback__visitor_feedback')
+        rows:
+          - {feedback_id: 'F1', customer_id: 'C2', visit_date: '2024-07-02', rating: 4}
+    expect:
+      rows:
+        - {ticket_id: 'TK2', in_park_spend: 60.00,
+           total_visit_spend: 140.00, avg_rating: 4.0}

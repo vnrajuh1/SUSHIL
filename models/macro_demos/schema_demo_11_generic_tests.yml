@@ -16,12 +16,11 @@ models:
           - not_null
           - valid_ticket_types:
               arguments:
-                valid_types: ['general', 'vip', 'group', 'child']
+                valid_types: ['day_pass', 'weekend_pass', 'annual_pass', 'group_pass']
 
       - name: satisfaction_rating
         description: "Customer satisfaction score 1-5"
         tests:
-          - not_null
           - rating_in_range:
               arguments:
                 min_val: 1

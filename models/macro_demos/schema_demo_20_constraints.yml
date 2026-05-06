@@ -54,12 +54,12 @@ models:
           - not_null
 
       - name: ticket_type
-        description: Type of ticket (general, vip, group, child).
+        description: Type of ticket purchased.
         tests:
           - not_null
           - accepted_values:
               arguments:
-                values: ['general', 'vip', 'group', 'child']
+                values: ['day_pass', 'weekend_pass', 'annual_pass', 'group_pass']
 
       - name: ticket_price
         description: Face value of the ticket in USD.

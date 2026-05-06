@@ -32,3 +32,27 @@ models:
       - name: haunted_house_id
         tests:
           - not_null
+
+# ---------------------------------------------------------------------------
+# Unit Tests
+# ---------------------------------------------------------------------------
+
+unit_tests:
+
+  # ── stg_external_haunted__haunted_houses: WHERE is_haunted = true ─────────
+  - name: test_is_haunted_filter
+    model: stg_external_haunted__haunted_houses
+    description: >
+      Verifies that WHERE is_haunted = true excludes non-haunted rides.
+      Two rows in, one row out — only the haunted ride must appear in output.
+      Also confirms thrill_level 'extreme' maps to fear_level 5.
+    given:
+      - input: source('external_haunted', 'haunted_houses')
+        rows:
+          - {ride_id: 1, ride_name: 'Dungeon of Doom', thrill_level: 'extreme',
+             is_haunted: true,  capacity_per_hour: 200}
+          - {ride_id: 2, ride_name: 'Water Splash',    thrill_level: 'medium',
+             is_haunted: false, capacity_per_hour: 300}
+    expect:
+      rows:
+        - {haunted_house_id: 1, haunted_house_name: 'Dungeon of Doom', fear_level: 5}

@@ -6,7 +6,7 @@ with source as (
 
 renamed as (
     select
-        ride_id::int                                as ride_id,
+        ride_id,
         ride_name,
         ride_type,
         nullif(min_height_cm::int, 0)               as min_height_cm,

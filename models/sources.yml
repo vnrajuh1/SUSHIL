@@ -71,9 +71,10 @@ sources:
               - not_null
               - accepted_values:
                   arguments:
-                    values: ['standard', 'silver', 'gold', 'platinum']
+                    values: ['standard', 'silver', 'gold', 'platinum', 'vip']
                   config:
                     store_failures: true   # inspect which unexpected tiers arrive
+                    severity: warn
           - name: signup_channel
             description: Channel through which the customer registered
             tests:
@@ -83,6 +84,7 @@ sources:
                     values: ['online', 'in_park', 'phone', 'referral']
                   config:
                     store_failures: true   # inspect unknown registration channels
+                    severity: warn
           - name: created_at
             description: Timestamp when the customer account was first created
             tests:

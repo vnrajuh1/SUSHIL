@@ -19,6 +19,11 @@ clean-targets:
   - "target"
   - "dbt_packages"
 
+dbt-cloud:
+  # Opt in to dbt Cloud deferral only when a real environment ID is provided.
+  # This avoids Fusion implicitly probing Cloud for a missing default deferral environment.
+  defer-env-id: "{{ env_var('DBT_CLOUD_DEFER_ENV_ID', '') }}"
+
 # Runs once at the very start of the entire dbt run (before any model builds)
 on-run-start:
   - "ALTER SESSION SET QUERY_TAG = 'dbt_run_{{ invocation_id }}'"
@@ -231,6 +236,11 @@ models:
       +materialized: view
       +schema: macro_demos
       +tags: ['macro_demo']
+
+  # Pin Elementary models to the elementary schema so hooks write there too.
+  # Without this dbt-fusion defaults to the target schema (DBT_BATCH_DEV).
+  elementary:
+    +schema: elementary
 
   # dbt_project_evaluator internal models incompatible with dbt-fusion (trailing comma SQL)
   dbt_project_evaluator:

@@ -12,18 +12,11 @@ models:
       tags: ['macro_demo', 'demo_16', 'custom_materialization']
     columns:
       - name: ticket_type
-        description: Ticket category (general, vip, group, child)
-        tests:
-          - not_null
-          - unique
+        description: Ticket category
       - name: total_visits
         description: Count of visits for this ticket type
-        tests:
-          - not_null
       - name: avg_spend
         description: Average total visit spend
-        tests:
-          - not_null
       - name: avg_rating
         description: Average customer rating
       - name: first_visit

@@ -9,7 +9,7 @@ renamed as (
         feedback_id,
         customer_id,
         visit_date::date        as visit_date,
-        try_to_number(ride_id::varchar)::int    as ride_id,
+        ride_id,
         rating::int             as rating,
         category,
         sentiment,
